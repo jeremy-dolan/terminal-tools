@@ -1,2 +1,40 @@
-#compdef ssh-diff=scp  # treat my ssh-diff script as if it uses same args as scp... close enough
+#compdef ssh-diff
 
+# zsh completion for ssh-diff: exactly two operands, each either a local file
+# or an scp-style remote spec, [user@]host:path. Remote paths are completed by
+# running ls over ssh, which needs non-interactive auth (keys or an agent).
+#
+# An operand is treated as remote when it has a ':' before any '/', the same
+# rule ssh-diff itself uses, so "./file:name" completes as a local file.
+
+(( $+functions[_ssh-diff_users] )) ||
+_ssh-diff_users() {
+  _combination -s '[:@]' my-accounts users-hosts users "$@"
+}
+
+local curcontext=$curcontext state state_descr line expl ret=1
+local -a suf
+typeset -A opt_args
+
+_arguments -C \
+  '1:first file:->operand' \
+  '2:second file:->operand' && ret=0
+
+if [[ $state == operand ]]; then
+  if compset -P 1 '[^/]##:'; then
+    # host: (or user@host:) is now in $IPREFIX, where _remote_files finds it
+    _remote_files -- ssh && ret=0
+  elif compset -P 1 '[^/]##@'; then
+    # don't add a ':' if one already follows the cursor
+    suf=( -S '' )
+    compset -S ':*' || suf=( -r: -S: )
+    _wanted hosts expl 'remote host' _ssh_hosts $suf && ret=0
+  else
+    _alternative \
+      'files:local file:_files' \
+      'hosts:remote host:_ssh_hosts -r: -S:' \
+      'users:remote user:_ssh-diff_users -qS@' && ret=0
+  fi
+fi
+
+return ret
